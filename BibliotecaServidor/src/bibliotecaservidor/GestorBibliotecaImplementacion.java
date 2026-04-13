@@ -9,17 +9,21 @@ import bibliotecacomun.TLibro;
 import bibliotecacomun.TDatosRepositorio;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
+import java.text.Collator;
+import java.util.Locale;
 
 public class GestorBibliotecaImplementacion extends UnicastRemoteObject implements GestorBibliotecaIntf {
 
-    // VARIABLES GLOBALES DEL SERVIDOR
+    
     private static int idAdmin = -1;
     private static int campoOrdenacion = 0;
     private static List<Repositorio> repositorios = new ArrayList<>();
-
-    // CONSTRUCTOR OBLIGATORIO PARA RMI
+    private String PATH ; 
+    
     public GestorBibliotecaImplementacion() throws RemoteException {
         super();
     }
@@ -58,7 +62,7 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
             int i = 0;
             // BUSCAMOS SI EL FICHERO YA ESTÁ CARGADO 
             while (encontrado == false && i < repositorios.size()) {
-                // MEJORA: COMPARACIÓN DE STRINGS CON .EQUALS()
+                
                 if (repositorios.get(i).getNomFichero().equals(NomFichero)) {
                     encontrado = true;
                 }
@@ -70,8 +74,18 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
                 return -2;
             } else {
                 try {
+                    
+                    // CREAMOS UN OBJETO FILE PARA SABER LA RUTA
+                    File archivo = new File(NomFichero);
+                    
+                    String Path = new File (".").getCanonicalPath() ; 
+                    
+                    // CHIVATO: IMPRIMIMOS LA RUTA EXACTA DONDE JAVA ESTÁ BUSCANDO
+                    System.out.println("INTENTANDO ABRIR EL ARCHIVO EN: " + Path);
+                    
                     // ABRIMOS EL FICHERO PARA LEER DATOS BINARIOS
-                    DataInputStream fichero = new DataInputStream(new FileInputStream(NomFichero));
+                    RandomAccessFile fichero = new RandomAccessFile(Path + "/" + NomFichero, "r"); 
+                    //DataInputStream fichero = new DataInputStream(new FileInputStream(Path + "/" + NomFichero));
 
                     // LEEMOS LA CABECERA DEL FICHERO
                     int numLibros = fichero.readInt();
@@ -87,10 +101,10 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
                         libro.setAutor(fichero.readUTF());
                         libro.setAnio(fichero.readInt());
                         libro.setPais(fichero.readUTF());
+                        libro.setIdioma(fichero.readUTF());
                         libro.setNoLibros(fichero.readInt());
                         libro.setNoPrestados(fichero.readInt());
                         libro.setNoListaEspera(fichero.readInt());
-                        libro.setIdioma(fichero.readUTF());
 
                         lista_libros.add(libro);
                     }
@@ -109,7 +123,7 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
                 } catch (Exception e) {
                     return 0; // ERROR AL LEER EL FICHERO
                 }
-            }
+            }//563498
         } else {
             return -1; // ERROR DE SEGURIDAD
         }
@@ -149,7 +163,16 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
 
     // MÉTODO AUXILIAR PARA GUARDAR UN SOLO REPOSITORIO A FICHERO
     private void guardarUnFichero(Repositorio repo_leido) throws Exception {
-        DataOutputStream fichero = new DataOutputStream(new FileOutputStream(repo_leido.getNomFichero()));
+        
+        // OBTENEMOS LA RUTA ABSOLUTA 
+        String rutaBase = new File(".").getCanonicalPath();
+        File archivoDato = new File(rutaBase, repo_leido.getNomFichero());
+        
+        // ABRIMOS EL ARCHIVO EN MODO "rw" (LECTURA Y ESCRITURA)
+        RandomAccessFile fichero = new RandomAccessFile(archivoDato, "rw");
+        
+        // Vaciamos el archivo por si antes era más grande y ahora tiene menos libros
+        fichero.setLength(0);
 
         // ESCRIBIMOS LA CABECERA
         fichero.writeInt(repo_leido.getLibros().size());
@@ -164,10 +187,10 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
             fichero.writeUTF(libros_obtenidos.get(j).getAutor());
             fichero.writeInt(libros_obtenidos.get(j).getAnio());
             fichero.writeUTF(libros_obtenidos.get(j).getPais());
+            fichero.writeUTF(libros_obtenidos.get(j).getIdioma());
             fichero.writeInt(libros_obtenidos.get(j).getNoLibros());
             fichero.writeInt(libros_obtenidos.get(j).getNoPrestados());
             fichero.writeInt(libros_obtenidos.get(j).getNoListaEspera());
-            fichero.writeUTF(libros_obtenidos.get(j).getIdioma());
         }
         fichero.close();
     }
@@ -186,7 +209,7 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
         if (idAdmin == -1 || idAdmin != Ida) {
             return null;
         } else {
-            // SI EL ÍNDICE NO ES VÁLIDO DEVOLVEMOS DATOS VACÍOS CON INTERROGACIONES
+            // SI EL ÍNDICE NO ES VÁLIDO DEVOLVEMOS DATOS VACÍOS
             if (Repo >= repositorios.size() || Repo < 0) {
                 return new TDatosRepositorio("???", "", 0);
             } else {
@@ -232,10 +255,10 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
         Repositorio repo_modificado = repositorios.get(indices[0]);
         TLibro libro_obtenido = repo_modificado.getLibros().get(indices[1]);
 
-        // SUMAMOS LOS EJEMPLARES COMPRADOS AL STOCK DISPONIBLE
+        // SUMAMOS LOS EJEMPLARES COMPRADOS 
         libro_obtenido.setNoLibros(libro_obtenido.getNoLibros() + NoLibros);
 
-        // SATISFACEMOS LA LISTA DE ESPERA SI HUBIERA USUARIOS ESPERANDO
+        // SI HAY USUARIOS ESPERANDO --> ACTUALIZAMOS LISTA DE ESPERA ...
         while (libro_obtenido.getNoListaEspera() > 0 && libro_obtenido.getNoLibros() > 0) {
             libro_obtenido.setNoListaEspera(libro_obtenido.getNoListaEspera() - 1);
             libro_obtenido.setNoLibros(libro_obtenido.getNoLibros() - 1);
@@ -272,7 +295,7 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
         }
     }
 
-    // MÉTODO AUXILIAR PARA BUSCAR ÍNDICES DE UN LIBRO
+    // MÉTODO AUXILIAR PARA BUSCAR ÍNDICES DE UN LIBRO --> DEVUELVE POS DE REPOSITORIO Y POS EN LA LISTA
     private int[] buscarIndicesLibro(String isbn) {
         for (int i = 0; i < repositorios.size(); i++) {
             List<TLibro> libros_leidos = repositorios.get(i).getLibros();
@@ -369,7 +392,7 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
 
         TLibro libroOriginal = listaObjetivo.get(Pos);
 
-        // CREAMOS COPIA PARA ENVIAR POR RMI
+        // CREAMOS COPIA 
         TLibro libroDevuelto = new TLibro();
         libroDevuelto.setISBN(libroOriginal.getISBN());
         libroDevuelto.setTitulo(libroOriginal.getTitulo());
@@ -379,7 +402,7 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
         libroDevuelto.setNoLibros(libroOriginal.getNoLibros());
         libroDevuelto.setIdioma(libroOriginal.getIdioma());
 
-        // APLICAMOS FILTRO DE SEGURIDAD PARA USUARIO NORMAL O ADMIN
+        // APLICAMOS FILTRO DE SEGURIDAD 
         if (this.idAdmin != -1 && this.idAdmin == Ida) {
             libroDevuelto.setNoPrestados(libroOriginal.getNoPrestados());
             libroDevuelto.setNoListaEspera(libroOriginal.getNoListaEspera());
@@ -409,7 +432,7 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
         TLibro libroAPrestar = mezcla.get(Pos);
         int resultado;
 
-        // VERIFICAMOS SI HAY STOCK PARA PRESTAR O VA A LISTA DE ESPERA
+        // VERIFICAMOS SI HAY STOCK PARA PRESTAR O VA A LA LISTA DE ESPERA
         if (libroAPrestar.getNoLibros() > 0) {
             libroAPrestar.setNoLibros(libroAPrestar.getNoLibros() - 1);
             libroAPrestar.setNoPrestados(libroAPrestar.getNoPrestados() + 1);
@@ -420,14 +443,36 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
         }
 
         // BUSCAMOS SU REPOSITORIO DE ORIGEN Y LO ORDENAMOS 
+        /*
+        for(int i = 0; i < repositorios.size(); i++)
+        {
+            Repositorio r = repositorios.get(i) ; 
+            
+            List<TLibro> libros_obtenidos = r.getLibros() ; 
+            boolean encontrado = false ; 
+            int j = 0 ; 
+            
+            while(j < libros_obtenidos.size() && encontrado == false)
+            {
+                if (libroAPrestar.equals(libros_obtenidos.get(j)))
+                {
+                    encontrado = true ; 
+                    ordenarLista(libros_obtenidos, campoOrdenacion);
+                }
+                j++ ; 
+            }
+        }
+        */
+        
+        //metodo anterior mejorado
         for (int i = 0; i < repositorios.size(); i++) {
             Repositorio r = repositorios.get(i);
             if (r.getLibros().contains(libroAPrestar)) {
-                ordenarLista(r.getLibros(), this.campoOrdenacion);
+                ordenarLista(r.getLibros(), campoOrdenacion);
                 break;
             }
         }
-
+        
         return resultado;
     }
 
@@ -479,6 +524,7 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
     }
 
     // MÉTODO AUXILIAR PARA COMPROBAR QUÉ LIBRO ES MAYOR 
+    /*
     private boolean esMayor(TLibro l1, TLibro l2, int campo) {
         switch (campo) {
             case 0:
@@ -493,6 +539,40 @@ public class GestorBibliotecaImplementacion extends UnicastRemoteObject implemen
                 return l1.getPais().compareToIgnoreCase(l2.getPais()) > 0;
             case 5:
                 return l1.getIdioma().compareToIgnoreCase(l2.getIdioma()) > 0;
+            case 6:
+                return l1.getNoLibros() > l2.getNoLibros();
+            case 7:
+                return l1.getNoPrestados() > l2.getNoPrestados();
+            case 8:
+                return l1.getNoListaEspera() > l2.getNoListaEspera();
+            default:
+                return false;
+        }
+    }
+    */
+    
+    // MÉTODO AUXILIAR MEJORADO PARA COMPROBAR QUÉ LIBRO ES MAYOR 
+    private boolean esMayor(TLibro l1, TLibro l2, int campo) {
+        // CREAMOS UN COMPARADOR EN ESPAÑOL QUE ENTIENDE NUESTRO ALFABETO
+        Collator comparador = Collator.getInstance(new Locale("es", "ES"));
+        // LE DECIMOS QUE IGNORE TILDES Y MAYÚSCULAS
+        comparador.setStrength(Collator.PRIMARY);
+
+        switch (campo) {
+            case 0:
+                // EL ISBN SON NÚMEROS Y GUIONES, EL COMPARE TO NORMAL VALE
+                return l1.getISBN().compareTo(l2.getISBN()) > 0;
+            case 1:
+                // USAMOS EL COMPARADOR PARA LOS TEXTOS QUE PUEDAN TENER TILDES
+                return comparador.compare(l1.getTitulo(), l2.getTitulo()) > 0;
+            case 2:
+                return comparador.compare(l1.getAutor(), l2.getAutor()) > 0;
+            case 3:
+                return l1.getAnio() > l2.getAnio();
+            case 4:
+                return comparador.compare(l1.getPais(), l2.getPais()) > 0;
+            case 5:
+                return comparador.compare(l1.getIdioma(), l2.getIdioma()) > 0;
             case 6:
                 return l1.getNoLibros() > l2.getNoLibros();
             case 7:
